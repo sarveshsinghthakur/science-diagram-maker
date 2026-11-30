@@ -200,7 +200,14 @@ serverless runtime, the browser gets a readable message (`{"error": "..."}`) ins
 ## 4. Results
 
 The table below is generated from `results.json` by `npm run generate:readme`, so it can never drift
-away from the saved results.
+away from the saved results. To reproduce it, put your own key in `.env.local` and run:
+
+```bash
+npm run generate        # calls Gemini once per concept, validates, saves results.json
+npm run generate:readme # rewrites the table below from results.json
+```
+
+The `Generate` buttons on the live page run exactly the same code path, one concept at a time.
 
 | # | Concept | Overall | Parsable | In viewBox | Title + 3 labels | Animated | No scripts | Model | Tokens (in/out) | Cost (USD) | Retries |
 | :-- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :-- |
