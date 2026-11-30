@@ -8,7 +8,9 @@
     "start": "next start",
     "lint": "eslint",
     "generate": "tsx scripts/generate-all.ts",
-    "test:validator": "tsx scripts/test-validator.ts"
+    "test:validator": "tsx scripts/test-validator.ts",
+    "test:review": "tsx scripts/test-review-store.ts",
+    "test": "npm run test:validator && npm run test:review"
   },
   "dependencies": {
     "@google/generative-ai": "^0.24.1",

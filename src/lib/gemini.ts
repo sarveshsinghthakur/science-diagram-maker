@@ -131,7 +131,6 @@ export async function generateDiagram(concept: Concept): Promise<GenerationResul
   let modelIndex = 0;
   let failureReason: string | undefined;
 
-  // eslint-disable-next-line no-constant-condition
   while (true) {
     try {
       const { svg, modelName, inputTokens, outputTokens } = await requestSvg(concept, {

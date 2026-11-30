@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   AlertCircle,
   Check,
@@ -12,15 +12,12 @@ import {
   XCircle,
 } from 'lucide-react';
 import type { Concept, GenerationResult } from '@/lib/constants';
-
-interface Approval {
-  status: 'approved' | 'rejected';
-  note: string;
-}
-
-type Approvals = Record<number, Approval>;
-
-const APPROVALS_STORAGE_KEY = 'science-diagram-maker:approvals';
+import {
+  getReviewSnapshot,
+  getServerReviewSnapshot,
+  subscribeToReview,
+  writeReview,
+} from '@/lib/review-store';
 
 interface DashboardProps {
   concepts: Concept[];
@@ -29,54 +26,44 @@ interface DashboardProps {
 
 export function Dashboard({ concepts, initialResults }: DashboardProps) {
   const [results, setResults] = useState<GenerationResult[]>(initialResults);
-  const [approvals, setApprovals] = useState<Approvals>({});
-  const [notes, setNotes] = useState<Record<number, string>>({});
   const [busyConceptId, setBusyConceptId] = useState<number | null>(null);
   const [isGeneratingAll, setIsGeneratingAll] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [hydrated, setHydrated] = useState(false);
 
-  // Restore the reviewer's decisions from localStorage after the page loads.
-  useEffect(() => {
-    try {
-      const stored = window.localStorage.getItem(APPROVALS_STORAGE_KEY);
-      if (stored) {
-        const parsed = JSON.parse(stored) as {
-          approvals?: Approvals;
-          notes?: Record<number, string>;
-        };
-        setApprovals(parsed.approvals ?? {});
-        setNotes(parsed.notes ?? {});
-      }
-    } catch {
-      // A corrupt or blocked localStorage should never break the page.
-    }
-    setHydrated(true);
-  }, []);
+  /*
+   * The reviewer's decisions live in localStorage, which is an external store.
+   * `useSyncExternalStore` is the React-sanctioned way to read one: it returns
+   * an empty board on the server and during hydration (so there is no
+   * hydration mismatch) and then swaps in the stored value straight after.
+   */
+  const review = useSyncExternalStore(
+    subscribeToReview,
+    getReviewSnapshot,
+    getServerReviewSnapshot
+  );
+  const approvals = review.approvals;
+  const notes = review.notes;
 
-  const persist = useCallback((nextApprovals: Approvals, nextNotes: Record<number, string>) => {
-    try {
-      window.localStorage.setItem(
-        APPROVALS_STORAGE_KEY,
-        JSON.stringify({ approvals: nextApprovals, notes: nextNotes })
-      );
-    } catch {
-      // Ignore quota / privacy-mode errors.
-    }
-  }, []);
+  const decide = useCallback(
+    (conceptId: number, status: 'approved' | 'rejected') => {
+      const note = notes[conceptId] ?? '';
+      writeReview({
+        approvals: { ...approvals, [conceptId]: { status, note } },
+        notes,
+      });
+    },
+    [approvals, notes]
+  );
 
-  const decide = (conceptId: number, status: 'approved' | 'rejected') => {
-    const note = notes[conceptId] ?? '';
-    const nextApprovals = { ...approvals, [conceptId]: { status, note } };
-    setApprovals(nextApprovals);
-    persist(nextApprovals, notes);
-  };
-
-  const updateNote = (conceptId: number, note: string) => {
-    const nextNotes = { ...notes, [conceptId]: note };
-    setNotes(nextNotes);
-    persist(approvals, nextNotes);
-  };
+  const updateNote = useCallback(
+    (conceptId: number, note: string) => {
+      writeReview({
+        approvals,
+        notes: { ...notes, [conceptId]: note },
+      });
+    },
+    [approvals, notes]
+  );
 
   const generateOne = async (conceptId: number) => {
     setBusyConceptId(conceptId);
@@ -194,8 +181,8 @@ export function Dashboard({ concepts, initialResults }: DashboardProps) {
 
         <section className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
           <SummaryCard label="Diagrams" value={String(results.length)} />
-          <SummaryCard label="Approved" value={String(hydrated ? approvedCount : 0)} />
-          <SummaryCard label="Rejected" value={String(hydrated ? rejectedCount : 0)} />
+          <SummaryCard label="Approved" value={String(approvedCount)} />
+          <SummaryCard label="Rejected" value={String(rejectedCount)} />
           <SummaryCard label="Total cost" value={`$${totalCost.toFixed(4)}`} />
         </section>
 

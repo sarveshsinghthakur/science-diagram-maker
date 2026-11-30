@@ -52,7 +52,9 @@ Open <http://localhost:3000>.
 ### Other useful commands
 
 ```bash
+npm test                 # runs both test suites
 npm run test:validator   # unit tests for the SVG validation checks
+npm run test:review      # unit tests for the localStorage review persistence
 npm run build            # production build
 npm run lint             # ESLint
 ```
@@ -125,6 +127,12 @@ useful figure for estimating the cost of a lesson-video pipeline.)
 **Approve / Reject and the note box are stored in the browser's `localStorage`**
 (key: `science-diagram-maker:approvals`).
 
+The access to `localStorage` is wrapped in `src/lib/review-store.ts`, which is consumed with React's
+`useSyncExternalStore`. `localStorage` is an *external* store, and `useSyncExternalStore` is the
+React-sanctioned way to read one: it returns an empty board on the server and during hydration (so
+there is no hydration mismatch) and then swaps in the stored value immediately afterwards. It also
+picks up changes made in other tabs through the `storage` event.
+
 Why:
 
 - The brief explicitly allows "database, a file on the server, or the browser".
@@ -132,11 +140,12 @@ Why:
   no migrations and no connection strings.
 - The reviewer state is per-person: two reviewers grading the same page should not overwrite
   each other's notes.
-- It survives a page refresh, which is the stated requirement.
+- It survives a page refresh, which is the stated requirement. `npm run test:review` proves it by
+  reloading the store module and checking the decisions and notes are still there.
 
 The trade-off is that the decisions live in one browser and are not shared between devices. If a
-shared review board is needed, the obvious next step is swapping the two `localStorage` calls in
-`src/components/Dashboard.tsx` for a `POST /api/review` route backed by Postgres (Supabase/Neon).
+shared review board is needed, the obvious next step is swapping `src/lib/review-store.ts` for a
+`POST /api/review` route backed by Postgres (Supabase/Neon).
 
 ### 3.5 How the page gets the 5 saved diagrams with no API call
 
@@ -154,6 +163,32 @@ The "Generate" buttons then call the API routes for live results and update the 
 > On Vercel the file system is read-only at runtime, so `saveResults()` logs a warning instead of
 > throwing when it cannot write `results.json`. The generated diagram is still returned to the
 > browser. The committed `results.json` in the repository is the canonical saved set.
+
+### 3.6 The API routes
+
+| Route | Method | What it does |
+| :--- | :--- | :--- |
+| `/api/generate-one` | `POST` | Runs Part A for one concept (`{ "conceptId": 1 }`) and returns the `GenerationResult`. |
+| `/api/generate-all` | `POST` | Runs Part A for all 5 concepts and returns the array of results. |
+| `/api/health` | `GET` | Reports the Node runtime version, whether each server-side dependency loads, and whether the API key is configured. It never returns the key itself. |
+
+Both generation routes import the Gemini and validator modules **lazily**, inside the handler, and
+wrap everything in a `try/catch`. That matters: when a dependency cannot be loaded by the
+serverless runtime, the browser gets a readable message (`{"error": "..."}`) instead of an empty
+`500` with no body. `GET /api/health` is the quickest way to check a deployment:
+
+```json
+{
+  "healthy": false,
+  "checks": {
+    "runtime": "node v26.13.1",
+    "geminiSdk": "ok",
+    "xmlParser": "ok",
+    "validator": "ok",
+    "apiKey": "missing"
+  }
+}
+```
 
 ---
 
@@ -180,6 +215,7 @@ The table below is generated from `results.json` after running `npm run generate
 | `jsdom` could not be loaded inside the Vercel function | Every API route answered with an **empty 500**. The bundler externalised `html-encoding-sniffer`, which `require()`s the ESM-only `@exodus/bytes`, and the serverless runtime rejected it with `ERR_REQUIRE_ESM`. The page itself still rendered, because it is statically prerendered. | Replaced `jsdom` with `@xmldom/xmldom` (pure CommonJS, zero dependencies) behind a small `src/lib/svg-dom.ts` adapter. The API routes also import the generation modules lazily and return a JSON `{ error }` body, and `GET /api/health` reports the runtime version, whether each dependency loads, and whether the API key is configured. |
 | The first "within viewBox" implementation was a stub | It only checked that a `viewBox` attribute existed, so it could never fail. | Replaced with a real geometric bounds check: per-element bounding boxes, path-data tokenising, and accumulated ancestor transforms. The `element outside viewBox` test now genuinely fails the check. |
 | `localStorage` read during render | Reading it in the component body caused hydration mismatches. | The read moved into `useEffect`, behind a `hydrated` flag, so the server and first client render match. |
+| The `useEffect` version then tripped the React Compiler lint rule | `react-hooks/set-state-in-effect` flagged `setApprovals(...)` inside the effect body — calling `setState` synchronously in an effect causes cascading renders. | The store was rewritten as `src/lib/review-store.ts` and read with `useSyncExternalStore`, which is the correct hook for an external store. It also removes the manual `hydrated` flag, because React uses the server snapshot during hydration and the real one straight after. `npm run test:review` covers it. |
 | The page initially fetched `/api/results` | The table was empty until the fetch resolved, which broke "the 5 saved results must already show". | `results.json` is now statically imported by the Server Component and prerendered into the HTML. The `/api/results` route was removed. |
 | `next build` failed with `Cannot find name 'LayoutProps'` | Next.js 16 generates route types via `next typegen`. | Ran `npx next typegen` (the build runs it automatically) and fixed the metadata in `src/app/layout.tsx`. |
 | `results.json` could not be written on Vercel | The runtime file system is read-only, which turned a successful generation into a 500. | `saveResults()` catches the error and logs a warning; the generated result is still returned. |
