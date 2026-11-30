@@ -43,7 +43,10 @@ cp .env.example .env.local
 # 3. Generate the 5 diagrams and write results.json
 npm run generate
 
-# 4. Start the app
+# 4. Refresh the results table in this README from results.json
+npm run generate:readme
+
+# 5. Start the app
 npm run dev
 ```
 
@@ -55,6 +58,8 @@ Open <http://localhost:3000>.
 npm test                 # runs both test suites
 npm run test:validator   # unit tests for the SVG validation checks
 npm run test:review      # unit tests for the localStorage review persistence
+npm run generate         # generate the 5 diagrams -> results.json
+npm run generate:readme  # regenerate the results table in this README
 npm run build            # production build
 npm run lint             # ESLint
 ```
@@ -194,15 +199,17 @@ serverless runtime, the browser gets a readable message (`{"error": "..."}`) ins
 
 ## 4. Results
 
-The table below is generated from `results.json` after running `npm run generate`.
+The table below is generated from `results.json` by `npm run generate:readme`, so it can never drift
+away from the saved results.
 
 | # | Concept | Overall | Parsable | In viewBox | Title + 3 labels | Animated | No scripts | Model | Tokens (in/out) | Cost (USD) | Retries |
 | :-- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :-- |
-| 1 | Pythagoras' theorem | _see results.json_ | | | | | | | | | |
-| 2 | Parts of a circle | _see results.json_ | | | | | | | | | |
-| 3 | Series circuit | _see results.json_ | | | | | | | | | |
-| 4 | Photosynthesis | _see results.json_ | | | | | | | | |
-| 5 | States of matter | _see results.json_ | | | | | | | | | |
+| 1 | Pythagoras' theorem | not generated | - | - | - | - | - | - | - | - | - |
+| 2 | Parts of a circle | not generated | - | - | - | - | - | - | - | - | - |
+| 3 | Series circuit | not generated | - | - | - | - | - | - | - | - | - |
+| 4 | Photosynthesis | not generated | - | - | - | - | - | - | - | - | - |
+| 5 | States of matter | not generated | - | - | - | - | - | - | - | - | - |
+| **Total** | **0 diagrams** | **0/0 valid** | | | | | | | **0 / 0** | **$0.00000** | **0** |
 
 ---
 

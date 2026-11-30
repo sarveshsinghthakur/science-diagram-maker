@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "generate": "tsx scripts/generate-all.ts",
+    "generate:readme": "tsx scripts/update-readme-results.ts",
     "test:validator": "tsx scripts/test-validator.ts",
     "test:review": "tsx scripts/test-review-store.ts",
     "test": "npm run test:validator && npm run test:review"
