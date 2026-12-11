@@ -13,7 +13,7 @@ export async function GET() {
   checks.runtime = `node ${process.version}`;
 
   try {
-    await import('@google/generative-ai');
+    await import('@google/genai');
     checks.geminiSdk = 'ok';
   } catch (error) {
     checks.geminiSdk = `FAILED: ${error instanceof Error ? error.message : String(error)}`;

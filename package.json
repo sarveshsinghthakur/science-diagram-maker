@@ -14,7 +14,7 @@
     "test": "npm run test:validator && npm run test:review"
   },
   "dependencies": {
-    "@google/generative-ai": "^0.24.1",
+    "@google/genai": "^3.9.0",
     "@xmldom/xmldom": "^0.9.12",
     "clsx": "^2.1.1",
     "dotenv": "^18.0.10",

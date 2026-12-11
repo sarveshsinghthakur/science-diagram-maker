@@ -103,6 +103,16 @@ a pass/fail line per case.
 
 ### 3.2 Retry and error handling (`src/lib/gemini.ts`)
 
+The app talks to Gemini through the current official SDK, `@google/genai`:
+
+```ts
+const genAI = new GoogleGenAI({ apiKey: getApiKey() });
+const response = await genAI.models.generateContent({
+  model: modelName,
+  contents: buildPrompt(concept, failureReason),
+});
+```
+
 Two **separate** retry budgets are used, because the brief describes them separately:
 
 - **Validation retry (1):** if a check fails, the model is called again with the failure reason
@@ -110,22 +120,34 @@ Two **separate** retry budgets are used, because the brief describes them separa
 - **API retry (3):** if the API answers `429` (rate limit) or `503` (unavailable), the app waits
   `2s → 4s → 8s` (exponential backoff) and tries again, up to 3 times.
 
-If the primary model is not available for the key (404 / 400), the app falls back through
-`gemini-3.5-flash-lite → gemini-3.5-flash → gemini-2.5-flash-lite → gemini-2.5-flash` and logs
-which one it settled on.
+If the primary model is not available for the key (404 / a 400 that names the model), the app falls
+back through `gemini-3.5-flash-lite → gemini-3.6-flash → gemini-3.8-flash → gemini-4-hydrogen →
+gemini-2.5-flash-lite` and logs which one it settled on. A 400 that does *not* mention a model
+(for example an invalid API key) is re-thrown straight away instead of walking the whole chain.
 
 ### 3.3 Cost and token logging
 
 The Gemini response exposes `usageMetadata.promptTokenCount` and `usageMetadata.candidatesTokenCount`.
 Those are stored on every result, together with the model name and the retry count, and the
-estimated USD cost is computed with the published per-1M-token prices:
+estimated USD cost is computed with the published paid-tier price **for the model that was
+actually used** (the fallback chain can settle on different models, so the price is looked up per
+model rather than being one global constant):
 
 ```
-cost = inputTokens / 1e6 * 0.075 + outputTokens / 1e6 * 0.30
+cost = inputTokens / 1e6 * price.input + outputTokens / 1e6 * price.output
 ```
+
+| Model | Input / 1M | Output / 1M |
+| :--- | ---: | ---: |
+| `gemini-3.5-flash-lite` | $0.30 | $2.50 |
+| `gemini-3.6-flash` | $0.75 | $3.75 |
+| `gemini-3.8-flash` | $0.75 | $3.75 |
+| `gemini-4-hydrogen` | $1.50 | $7.50 |
+| `gemini-2.5-flash-lite` | $0.10 | $0.40 |
 
 (Free-tier requests actually cost $0 — the number shown is the paid-tier price, which is the
-useful figure for estimating the cost of a lesson-video pipeline.)
+useful figure for estimating the cost of a lesson-video pipeline. Source:
+[ai.google.dev/gemini-api/docs/pricing](https://ai.google.dev/gemini-api/docs/pricing).)
 
 ### 3.4 Where the review decision is stored — and why
 
@@ -227,6 +249,8 @@ The `Generate` buttons on the live page run exactly the same code path, one conc
 | Gemini wraps the SVG in markdown | The validator saw ` ```svg ` and reported "not valid XML". | `cleanSvg()` in `src/lib/gemini.ts` strips a surrounding code fence and cuts anything before `<svg` / after `</svg>`. |
 | Malformed XML was not thrown by `jsdom` | `new JSDOM(brokenXml, { contentType: 'image/svg+xml' })` resolves happily with a `<parsererror>` element, so the parse check silently passed. | The validator explicitly looks for `parsererror` and fails check 1 with the parser message. Caught by the `malformed XML` case in `npm run test:validator`. |
 | `jsdom` could not be loaded inside the Vercel function | Every API route answered with an **empty 500**. The bundler externalised `html-encoding-sniffer`, which `require()`s the ESM-only `@exodus/bytes`, and the serverless runtime rejected it with `ERR_REQUIRE_ESM`. The page itself still rendered, because it is statically prerendered. | Replaced `jsdom` with `@xmldom/xmldom` (pure CommonJS, zero dependencies) behind a small `src/lib/svg-dom.ts` adapter. The API routes also import the generation modules lazily and return a JSON `{ error }` body, and `GET /api/health` reports the runtime version, whether each dependency loads, and whether the API key is configured. |
+| The Gemini SDK and model names had moved on | The app was built on `@google/generative-ai` (last published April 2025) with `gemini-3.5-flash` as a fallback — a model string that does not exist. The old SDK also targets `v1beta`, which the current Gemini 3 / 4 models no longer serve. | Migrated to the current SDK, `@google/genai`, and rebuilt the fallback chain from the live model list (`gemini-3.5-flash-lite → gemini-3.6-flash → gemini-3.8-flash → gemini-4-hydrogen → gemini-2.5-flash-lite`). The cost constants were replaced by a per-model price table taken from the published pricing page, because the fallback can land on a model with a different price. |
+| A 400 from Gemini could mean two different things | An unknown model *and* an invalid API key both come back as `400`, so the fallback chain used to walk through every model before finally surfacing a bad key. | `isModelUnavailable()` now only treats a 400 as "try the next model" when the message actually names the model; an invalid key fails immediately. The raw JSON error payload is also flattened into one readable line (`Gemini API error (INVALID_ARGUMENT): API key not valid…`). |
 | The first "within viewBox" implementation was a stub | It only checked that a `viewBox` attribute existed, so it could never fail. | Replaced with a real geometric bounds check: per-element bounding boxes, path-data tokenising, and accumulated ancestor transforms. The `element outside viewBox` test now genuinely fails the check. |
 | `localStorage` read during render | Reading it in the component body caused hydration mismatches. | The read moved into `useEffect`, behind a `hydrated` flag, so the server and first client render match. |
 | The `useEffect` version then tripped the React Compiler lint rule | `react-hooks/set-state-in-effect` flagged `setApprovals(...)` inside the effect body — calling `setState` synchronously in an effect causes cascading renders. | The store was rewritten as `src/lib/review-store.ts` and read with `useSyncExternalStore`, which is the correct hook for an external store. It also removes the manual `hydrated` flag, because React uses the server snapshot during hydration and the real one straight after. `npm run test:review` covers it. |
@@ -259,7 +283,7 @@ The `Generate` buttons on the live page run exactly the same code path, one conc
 | Tool | What I used it for |
 | :--- | :--- |
 | **Claude (Anthropic)** | Scaffolding the Next.js 16 project structure, writing the original `jsdom`-based SVG validator and the geometric bounds check, and reviewing the retry logic for edge cases. |
-| **OpenAI Codex / ChatGPT** | Generating the Tailwind dashboard markup, the Gemini SDK calls (`generateContent`, `usageMetadata`), and debugging the `next typegen` / `LayoutProps` build error. |
+| **OpenAI Codex / ChatGPT** | Generating the Tailwind dashboard markup, the Gemini SDK calls (`models.generateContent`, `usageMetadata`), and debugging the `next typegen` / `LayoutProps` build error. |
 | **GitHub Copilot** | Inline autocomplete for React components and TypeScript types while iterating on the dashboard. |
 | **Gemini (the app itself)** | The AI that actually draws the five diagrams at runtime — that is the product, not the tooling. |
 
